@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PageTurner 滑鼠側鍵自動翻頁
 // @namespace    local.mouse-forward-next
-// @version      1.3.1
+// @version      1.3.2
 // @updateURL    https://raw.githubusercontent.com/vaz1306011/page-turner/main/page-turner.user.js
 // @downloadURL  https://raw.githubusercontent.com/vaz1306011/page-turner/main/page-turner.user.js
 // @description  沒有可前進的歷史紀錄時,按滑鼠側鍵「下一頁」會自動跳到網頁的下一頁
@@ -21,10 +21,40 @@
   function canGoForward() {
     // Chrome 102+ / Edge 的 Navigation API
     if (window.navigation && typeof navigation.canGoForward === 'boolean') {
-      return navigation.canGoForward;
+      if (navigation.canGoForward) return true;
     }
-    return false; // 無法判斷時,視為沒有(Firefox 會走這裡)
+    return crossOriginForward;
   }
+
+  // Navigation API 只看得到同網域的歷史紀錄,從搜尋頁點進別的網站再按上一頁回來時,
+  // canGoForward 會是 false。所以離開頁面時記下目前的歷史項目,以返回/上一頁的方式回到
+  // 同一個項目時,就知道前面還有(跨網域的)下一頁
+  const LEFT_KEY = 'page-turner-left-entry';
+  let crossOriginForward = false;
+  function entryKey() {
+    try { return navigation.currentEntry.key; } catch (e) { return null; }
+  }
+  function refreshCrossOriginForward(isBackForward) {
+    try {
+      const key = entryKey();
+      crossOriginForward = !!(isBackForward && key && sessionStorage.getItem(LEFT_KEY) === key);
+      if (!crossOriginForward) sessionStorage.removeItem(LEFT_KEY);
+    } catch (e) { crossOriginForward = false; }
+  }
+  {
+    const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    refreshCrossOriginForward(!!nav && nav.type === 'back_forward');
+  }
+  window.addEventListener('pagehide', () => {
+    crossOriginForward = false;
+    try {
+      const key = entryKey();
+      if (key) sessionStorage.setItem(LEFT_KEY, key);
+    } catch (e) {}
+  });
+  window.addEventListener('pageshow', e => {
+    if (e.persisted) refreshCrossOriginForward(true); // 從 bfcache 還原
+  });
 
   // ---------- 找下一頁連結 ----------
   function isUsable(a) {
